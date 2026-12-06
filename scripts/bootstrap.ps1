@@ -53,6 +53,7 @@ if ($nativeExitCode -ne 0) {
 }
 
 $identityServices = @(
+    "cloudresourcemanager.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
     "serviceusage.googleapis.com",
