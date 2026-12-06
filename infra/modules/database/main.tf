@@ -30,6 +30,8 @@ resource "google_sql_database_instance" "postgres" {
 resource "google_sql_database" "employees" {
   name     = "employees"
   instance = google_sql_database_instance.postgres.name
+  # Drop the database first so objects created by this role cannot block role deletion.
+  depends_on = [google_sql_user.application]
 }
 
 resource "random_password" "database" {

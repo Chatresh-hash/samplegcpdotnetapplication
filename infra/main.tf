@@ -74,7 +74,8 @@ module "gke" {
   machine_type                  = var.machine_type
   deletion_protection           = var.deletion_protection
   labels                        = local.common_labels
-  depends_on                    = [google_project_service.required]
+  # Destroy the cluster before Cloud SQL to close workload database connections.
+  depends_on = [google_project_service.required, module.database]
 }
 
 module "workload_identity" {
