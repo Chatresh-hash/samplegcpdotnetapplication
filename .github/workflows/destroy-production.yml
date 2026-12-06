@@ -1,0 +1,102 @@
+name: Approved Production destroy
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_project_id:
+        description: Enter the exact Production project ID to destroy.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: employees-production
+  cancel-in-progress: false
+
+jobs:
+  plan-destroy:
+    name: Review Production destroy plan
+    runs-on: ubuntu-latest
+    environment: production-plan
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-terraform-setup
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          wif_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SERVICE_ACCOUNT }}
+      - name: Determine GitHub runner egress IP
+        id: runner-ip
+        run: |
+          runner_ip=$(curl -4 --fail --silent --show-error https://api.ipify.org)
+          python -c "import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])" "$runner_ip"
+          echo "cidr=${runner_ip}/32" >> "$GITHUB_OUTPUT"
+      - name: Create destroy plan
+        working-directory: infra
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          CONFIRMED_PROJECT_ID: ${{ inputs.confirm_project_id }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          REPOSITORY: ${{ github.repository }}
+          RUNNER_CIDR: ${{ steps.runner-ip.outputs.cidr }}
+        run: |
+          test "${CONFIRMED_PROJECT_ID}" = "${PROJECT_ID}" || {
+            echo "Confirmation does not match the Production project ID." >&2
+            exit 1
+          }
+          terraform init -input=false -reconfigure \
+            -backend-config="bucket=${STATE_BUCKET}" \
+            -backend-config="prefix=github/${REPOSITORY}/prod"
+          terraform plan -destroy -input=false -no-color \
+            -var-file=environments/prod.tfvars \
+            -var="project_id=${PROJECT_ID}" \
+            -var="control_plane_authorized_cidr=${RUNNER_CIDR}" \
+            -var="deletion_protection=false"
+
+  destroy-production:
+    name: Destroy Production infrastructure
+    needs: plan-destroy
+    runs-on: ubuntu-latest
+    environment: production-destroy
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-terraform-setup
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          wif_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SERVICE_ACCOUNT }}
+      - name: Determine GitHub runner egress IP
+        id: runner-ip
+        run: |
+          runner_ip=$(curl -4 --fail --silent --show-error https://api.ipify.org)
+          python -c "import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])" "$runner_ip"
+          echo "cidr=${runner_ip}/32" >> "$GITHUB_OUTPUT"
+      - name: Remove deletion protection and destroy Production
+        working-directory: infra
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          CONFIRMED_PROJECT_ID: ${{ inputs.confirm_project_id }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          REPOSITORY: ${{ github.repository }}
+          RUNNER_CIDR: ${{ steps.runner-ip.outputs.cidr }}
+        run: |
+          test "${CONFIRMED_PROJECT_ID}" = "${PROJECT_ID}" || {
+            echo "Confirmation does not match the Production project ID." >&2
+            exit 1
+          }
+          terraform init -input=false -reconfigure \
+            -backend-config="bucket=${STATE_BUCKET}" \
+            -backend-config="prefix=github/${REPOSITORY}/prod"
+          terraform apply -input=false -auto-approve \
+            -var-file=environments/prod.tfvars \
+            -var="project_id=${PROJECT_ID}" \
+            -var="control_plane_authorized_cidr=${RUNNER_CIDR}" \
+            -var="deletion_protection=false"
+          terraform destroy -input=false -auto-approve \
+            -var-file=environments/prod.tfvars \
+            -var="project_id=${PROJECT_ID}" \
+            -var="control_plane_authorized_cidr=${RUNNER_CIDR}" \
+            -var="deletion_protection=false"

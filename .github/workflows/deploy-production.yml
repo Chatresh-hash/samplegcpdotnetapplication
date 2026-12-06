@@ -1,0 +1,218 @@
+name: Approved Production deployment
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: employees-production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Test application and validate Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.9.8
+      - name: Run .NET tests
+        run: dotnet test src/Employees.Api.Tests/Employees.Api.Tests.csproj --configuration Release
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive infra
+      - name: Validate Terraform configuration
+        working-directory: infra
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+      - name: Validate WIF Terraform configuration
+        working-directory: infra/identity
+        run: |
+          terraform init -backend=false -input=false
+          terraform validate
+
+  plan-production:
+    name: Review Production Terraform plan
+    needs: validate
+    runs-on: ubuntu-latest
+    environment: production-plan
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-terraform-setup
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          wif_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SERVICE_ACCOUNT }}
+      - name: Determine GitHub runner egress IP
+        id: runner-ip
+        run: |
+          runner_ip=$(curl -4 --fail --silent --show-error https://api.ipify.org)
+          python -c "import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])" "$runner_ip"
+          echo "cidr=${runner_ip}/32" >> "$GITHUB_OUTPUT"
+      - name: Create Production plan
+        working-directory: infra
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          REPOSITORY: ${{ github.repository }}
+          RUNNER_CIDR: ${{ steps.runner-ip.outputs.cidr }}
+        run: |
+          terraform init -input=false -reconfigure \
+            -backend-config="bucket=${STATE_BUCKET}" \
+            -backend-config="prefix=github/${REPOSITORY}/prod"
+          terraform plan -input=false -no-color \
+            -var-file=environments/prod.tfvars \
+            -var="project_id=${PROJECT_ID}" \
+            -var="control_plane_authorized_cidr=${RUNNER_CIDR}"
+
+  apply-production:
+    name: Apply approved Production infrastructure
+    needs: [validate, plan-production]
+    runs-on: ubuntu-latest
+    environment: production-infrastructure
+    outputs:
+      project_id: ${{ steps.infra.outputs.project_id }}
+      cluster_name: ${{ steps.infra.outputs.cluster_name }}
+      cluster_location: ${{ steps.infra.outputs.cluster_location }}
+      registry_url: ${{ steps.infra.outputs.registry_url }}
+      gsa_email: ${{ steps.infra.outputs.gsa_email }}
+      sql_instance: ${{ steps.infra.outputs.sql_instance }}
+      database_secret_id: ${{ steps.infra.outputs.database_secret_id }}
+      control_plane_cidr: ${{ steps.runner-ip.outputs.cidr }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-terraform-setup
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          wif_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SERVICE_ACCOUNT }}
+      - name: Determine GitHub runner egress IP
+        id: runner-ip
+        run: |
+          runner_ip=$(curl -4 --fail --silent --show-error https://api.ipify.org)
+          python -c "import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])" "$runner_ip"
+          echo "cidr=${runner_ip}/32" >> "$GITHUB_OUTPUT"
+      - name: Apply Production infrastructure
+        id: infra
+        working-directory: infra
+        env:
+          PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+          STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+          REPOSITORY: ${{ github.repository }}
+          RUNNER_CIDR: ${{ steps.runner-ip.outputs.cidr }}
+        run: |
+          terraform init -input=false -reconfigure \
+            -backend-config="bucket=${STATE_BUCKET}" \
+            -backend-config="prefix=github/${REPOSITORY}/prod"
+          terraform apply -input=false -auto-approve \
+            -var-file=environments/prod.tfvars \
+            -var="project_id=${PROJECT_ID}" \
+            -var="control_plane_authorized_cidr=${RUNNER_CIDR}"
+          echo "project_id=$(terraform output -raw project_id)" >> "$GITHUB_OUTPUT"
+          echo "cluster_name=$(terraform output -raw gke_cluster_name)" >> "$GITHUB_OUTPUT"
+          echo "cluster_location=$(terraform output -raw gke_cluster_location)" >> "$GITHUB_OUTPUT"
+          echo "registry_url=$(terraform output -raw artifact_registry_url)" >> "$GITHUB_OUTPUT"
+          echo "gsa_email=$(terraform output -raw workload_service_account_email)" >> "$GITHUB_OUTPUT"
+          echo "sql_instance=$(terraform output -raw sql_instance_connection_name)" >> "$GITHUB_OUTPUT"
+          echo "database_secret_id=$(terraform output -raw database_secret_id)" >> "$GITHUB_OUTPUT"
+
+  deploy-production:
+    name: Deploy and smoke-test Production
+    needs: apply-production
+    runs-on: ubuntu-latest
+    environment: production-deployment
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/gcp-terraform-setup
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+          wif_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.DEPLOYER_SERVICE_ACCOUNT }}
+      - name: Ensure envsubst is installed
+        run: |
+          if ! command -v envsubst >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y gettext-base
+          fi
+      - name: Determine GitHub runner egress IP
+        id: runner-ip
+        run: |
+          runner_ip=$(curl -4 --fail --silent --show-error https://api.ipify.org)
+          python -c "import ipaddress,sys; ipaddress.IPv4Address(sys.argv[1])" "$runner_ip"
+          echo "cidr=${runner_ip}/32" >> "$GITHUB_OUTPUT"
+      - name: Build and push immutable Production image
+        env:
+          REGISTRY_URL: ${{ needs.apply-production.outputs.registry_url }}
+        run: |
+          gcloud auth configure-docker "$(echo "${REGISTRY_URL}" | cut -d/ -f1)" --quiet
+          docker build --pull \
+            --file src/Employees.Api/Dockerfile \
+            --tag "${REGISTRY_URL}/employees-api:${GITHUB_SHA}" .
+          docker push "${REGISTRY_URL}/employees-api:${GITHUB_SHA}"
+      - name: Deploy and smoke-test Production
+        env:
+          PROJECT_ID: ${{ needs.apply-production.outputs.project_id }}
+          CLUSTER_NAME: ${{ needs.apply-production.outputs.cluster_name }}
+          CLUSTER_LOCATION: ${{ needs.apply-production.outputs.cluster_location }}
+          GSA_EMAIL: ${{ needs.apply-production.outputs.gsa_email }}
+          SQL_INSTANCE_CONNECTION_NAME: ${{ needs.apply-production.outputs.sql_instance }}
+          DATABASE_SECRET_ID: ${{ needs.apply-production.outputs.database_secret_id }}
+          IMAGE_URI: ${{ needs.apply-production.outputs.registry_url }}/employees-api:${{ github.sha }}
+          RUNNER_CIDR: ${{ steps.runner-ip.outputs.cidr }}
+          APPLY_RUNNER_CIDR: ${{ needs.apply-production.outputs.control_plane_cidr }}
+        run: |
+          port_forward_pid=""
+          restore_control_plane_allowlist() {
+            command_status=$?
+            trap - EXIT
+            if [[ -n "${port_forward_pid}" ]]; then
+              kill "${port_forward_pid}" 2>/dev/null || true
+            fi
+            if ! gcloud container clusters update "${CLUSTER_NAME}" \
+              --region "${CLUSTER_LOCATION}" \
+              --project "${PROJECT_ID}" \
+              --enable-master-authorized-networks \
+              --master-authorized-networks="${APPLY_RUNNER_CIDR}"; then
+                echo "Failed to restore the Terraform-managed control-plane allowlist." >&2
+                exit 1
+            fi
+            exit "$command_status"
+          }
+          trap restore_control_plane_allowlist EXIT
+          if [[ "${APPLY_RUNNER_CIDR}" == "${RUNNER_CIDR}" ]]; then
+            allowed_cidrs="${RUNNER_CIDR}"
+          else
+            allowed_cidrs="${APPLY_RUNNER_CIDR},${RUNNER_CIDR}"
+          fi
+          gcloud container clusters update "${CLUSTER_NAME}" \
+            --region "${CLUSTER_LOCATION}" \
+            --project "${PROJECT_ID}" \
+            --enable-master-authorized-networks \
+            --master-authorized-networks="${allowed_cidrs}"
+          gcloud container clusters get-credentials "${CLUSTER_NAME}" \
+            --region "${CLUSTER_LOCATION}" --project "${PROJECT_ID}"
+          envsubst < deploy/k8s/pre-deploy.yaml | kubectl apply -f -
+          kubectl delete job employees-db-migrate -n employees --ignore-not-found=true --wait=true
+          envsubst < deploy/k8s/migration-job.yaml | kubectl apply -f -
+          kubectl wait --for=condition=complete job/employees-db-migrate \
+            --namespace employees --timeout=10m
+          envsubst < deploy/k8s/base.yaml | kubectl apply -f -
+          kubectl rollout status deployment/employees-api -n employees --timeout=5m
+          kubectl delete job employees-db-migrate -n employees --ignore-not-found=true --wait=true
+          kubectl port-forward -n employees service/employees-api 18080:80 \
+            > "${RUNNER_TEMP}/employees-port-forward.log" 2>&1 &
+          port_forward_pid=$!
+          for attempt in {1..30}; do
+            if curl --silent --fail http://127.0.0.1:18080/health/ready; then
+              break
+            fi
+            sleep 2
+          done
+          curl --fail http://127.0.0.1:18080/api/employees
