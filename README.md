@@ -77,14 +77,16 @@ gh auth login
   -ProductionReviewerLogins @("reviewer-one", "reviewer-two")
 ```
 
-The script creates/version-enables the GCS state bucket, enables required APIs, and applies **only** the WIF/IAM identity root into separate persistent `identity/OWNER/REPOSITORY/{dev,staging,prod}` remote-state prefixes. It does **not** create Production VPC/GKE/SQL resources. It then writes the following environment-scoped GitHub Actions variables automatically:
+The script enables only Cloud Storage in the state project and the IAM, IAM Credentials, Service Usage, and Security Token Service APIs needed for WIF in the environment projects. The deployment APIs are enabled later by the infrastructure Terraform root. It creates/version-enables the GCS state bucket and applies **only** the WIF/IAM identity root into separate persistent `identity/OWNER/REPOSITORY/{dev,staging,prod}` remote-state prefixes. It does **not** create Production VPC/GKE/SQL resources. The active `gcloud` account must be able to view each project and have `roles/serviceusage.serviceUsageAdmin` to enable APIs that are not already enabled. It then writes the following environment-scoped GitHub Actions variables automatically:
+
+The Dev, Staging, Production project IDs and reviewer default to the values configured in `scripts/bootstrap.ps1`, so they can be omitted when using those defaults. Production reviewers must be specified by GitHub login, not email.
 
 - `GCP_PROJECT_ID`
 - `WIF_PROVIDER`
 - `DEPLOYER_SERVICE_ACCOUNT`
 - `TF_STATE_BUCKET`
 
-The script creates `development`, `staging`, `production-plan`, `production-infrastructure`, `production-deployment`, `development-destroy`, `staging-destroy`, and `production-destroy` GitHub Environments. It configures required reviewers, self-review prevention, disabled administrator bypass, and protected-branch deployment policy for both non-production destroy environments and the three Production apply/deploy/destroy environments. The same reviewer logins are applied to all gated environments.
+The script creates `development`, `staging`, `production-plan`, `production-infrastructure`, `production-deployment`, `development-destroy`, `staging-destroy`, and `production-destroy` GitHub Environments. It configures required reviewers, self-review prevention, and protected-branch deployment policy for both non-production destroy environments and the three Production apply/deploy/destroy environments. The same reviewer logins are applied to all gated environments. Verify administrator-bypass settings manually in GitHub because the environment API used by the bootstrap does not configure that setting.
 
 WIF is scoped to the exact repository and `refs/heads/main`. No service-account key is stored in GitHub. Terraform outputs supply the cluster, registry, GSA, Secret Manager secret, and Cloud SQL connection name to each workflow at runtime.
 
@@ -109,15 +111,15 @@ The compose stack starts PostgreSQL, runs the EF migration as a one-shot job, an
 
 CRUD endpoints:
 
-| Method | Endpoint | Behavior |
-|---|---|---|
-| `GET` | `/api/employees` | List employees |
-| `GET` | `/api/employees/{id}` | Read employee |
-| `POST` | `/api/employees` | Create employee |
-| `PUT` | `/api/employees/{id}` | Update employee |
-| `DELETE` | `/api/employees/{id}` | Delete employee |
-| `GET` | `/health/live` | Liveness |
-| `GET` | `/health/ready` | PostgreSQL-backed readiness |
+| Method     | Endpoint                | Behavior                    |
+| ---------- | ----------------------- | --------------------------- |
+| `GET`    | `/api/employees`      | List employees              |
+| `GET`    | `/api/employees/{id}` | Read employee               |
+| `POST`   | `/api/employees`      | Create employee             |
+| `PUT`    | `/api/employees/{id}` | Update employee             |
+| `DELETE` | `/api/employees/{id}` | Delete employee             |
+| `GET`    | `/health/live`        | Liveness                    |
+| `GET`    | `/health/ready`       | PostgreSQL-backed readiness |
 
 Example:
 
