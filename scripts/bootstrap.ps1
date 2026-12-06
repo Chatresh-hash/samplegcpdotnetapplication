@@ -222,25 +222,29 @@ $protection = @{
     }
 } | ConvertTo-Json -Depth 8 -Compress
 
-foreach ($environmentName in @(
-    "development-destroy",
-    "staging-destroy",
-    "production-infrastructure",
-    "production-deployment",
-    "production-destroy"
-)) {
-    $previousErrorActionPreference = $ErrorActionPreference
-    try {
-        $ErrorActionPreference = "Continue"
-        $environmentResponse = $protection | gh api --method PUT `
-            "repos/$Repository/environments/$environmentName" --input - 2>&1
-        $nativeExitCode = $LASTEXITCODE
+$requestFile = New-TemporaryFile
+try {
+    [System.IO.File]::WriteAllText($requestFile.FullName, $protection, [System.Text.Encoding]::ASCII)
+
+    foreach ($environmentName in @(
+        "development-destroy",
+        "staging-destroy",
+        "production-infrastructure",
+        "production-deployment",
+        "production-destroy"
+    )) {
+        $environmentResponse = Invoke-NativeCommand -Command {
+            gh api --method PUT "repos/$Repository/environments/$environmentName" `
+                --input $requestFile.FullName
+        } -ExitCode ([ref]$nativeExitCode) 2>&1
+        if ($nativeExitCode -ne 0) {
+            throw "Could not configure required reviewers for '$environmentName'. GitHub response: $($environmentResponse -join ' ')"
+        }
     }
-    finally {
-        $ErrorActionPreference = $previousErrorActionPreference
-    }
-    if ($nativeExitCode -ne 0) {
-        throw "Could not configure required reviewers for '$environmentName'. GitHub response: $($environmentResponse -join ' ')"
+}
+finally {
+    if (Test-Path -LiteralPath $requestFile.FullName) {
+        Remove-Item -LiteralPath $requestFile.FullName -ErrorAction Stop
     }
 }
 

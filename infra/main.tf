@@ -100,4 +100,5 @@ resource "google_service_account_iam_member" "gke_workload_identity" {
   service_account_id = module.workload_identity.workload_service_account_id
   role               = "roles/iam.workloadIdentityUser"
   member             = "serviceAccount:${var.project_id}.svc.id.goog[employees/employees-api]"
+  depends_on         = [module.gke]
 }

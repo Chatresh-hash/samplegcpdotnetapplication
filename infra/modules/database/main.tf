@@ -4,6 +4,7 @@ resource "google_sql_database_instance" "postgres" {
   database_version    = "POSTGRES_16"
   deletion_protection = var.deletion_protection
   settings {
+    edition           = "ENTERPRISE"
     tier              = var.tier
     availability_type = var.name_prefix == "employees-prod" ? "REGIONAL" : "ZONAL"
     disk_type         = "PD_SSD"

@@ -52,6 +52,7 @@ flowchart LR
 
 - Three GCP projects (Dev, Staging, Production), with billing enabled. A fourth, dedicated state project is strongly recommended.
 - A globally unique GCS bucket name for Terraform state. The bootstrap enables uniform bucket-level access, public access prevention, and object versioning.
+- GKE regional node pools use `pd-standard` boot disks. Regional `node_count` values are per zone, so ensure the project's standard-disk quota covers the total nodes across all zones.
 - `gcloud`, Terraform 1.9.8 or later, GitHub CLI (`gh`), and PowerShell 7 or Windows PowerShell.
 - A GitHub repository admin who can configure Actions environments and protected branches.
 - GitHub-hosted Ubuntu runners with outbound access to `api.ipify.org` and Google APIs. Workflows resolve each runner's IPv4 egress address and temporarily allow only that `/32` to reach the GKE control plane. The runners need Docker, `curl`, and Python 3; workflows install `envsubst` if missing, and the shared action installs Terraform, `kubectl`, and `gke-gcloud-auth-plugin`.

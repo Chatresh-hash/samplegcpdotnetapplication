@@ -7,7 +7,10 @@ resource "google_container_cluster" "primary" {
   remove_default_node_pool = true
   initial_node_count       = 1
   deletion_protection      = var.deletion_protection
-  networking_mode          = "VPC_NATIVE"
+  node_config {
+    disk_type = "pd-standard"
+  }
+  networking_mode = "VPC_NATIVE"
   release_channel { channel = "REGULAR" }
   ip_allocation_policy {
     cluster_secondary_range_name  = var.pods_range_name
@@ -63,6 +66,7 @@ resource "google_container_node_pool" "primary" {
     auto_upgrade = true
   }
   node_config {
+    disk_type       = "pd-standard"
     machine_type    = var.machine_type
     service_account = google_service_account.nodes.email
     oauth_scopes    = ["https://www.googleapis.com/auth/cloud-platform"]
