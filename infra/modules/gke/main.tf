@@ -10,6 +10,10 @@ resource "google_container_cluster" "primary" {
   node_config {
     disk_type = "pd-standard"
   }
+  # GKE removes the default pool, so these settings are only for cluster creation.
+  lifecycle {
+    ignore_changes = [initial_node_count, node_config]
+  }
   networking_mode = "VPC_NATIVE"
   release_channel { channel = "REGULAR" }
   ip_allocation_policy {
