@@ -27,10 +27,14 @@ spec:
             - "--private-ip"
             - "--address=127.0.0.1"
             - "--port=5432"
+            - "--health-check"
+            - "--http-address=0.0.0.0"
+            - "--http-port=9801"
             - "${SQL_INSTANCE_CONNECTION_NAME}"
           startupProbe:
-            tcpSocket:
-              port: 5432
+            httpGet:
+              path: /startup
+              port: 9801
             periodSeconds: 2
             failureThreshold: 30
           securityContext:
