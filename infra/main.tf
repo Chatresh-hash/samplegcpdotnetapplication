@@ -38,6 +38,13 @@ module "network" {
   depends_on    = [google_project_service.required]
 }
 
+# Wait after Cloud SQL is destroyed so GCP releases the Private Service Access peering lock
+# before module.network deletes google_service_networking_connection.
+resource "time_sleep" "wait_for_service_networking_release" {
+  depends_on       = [module.network]
+  destroy_duration = "180s"
+}
+
 module "registry" {
   source      = "./modules/registry"
   project_id  = var.project_id
@@ -56,7 +63,7 @@ module "database" {
   disk_size_gb        = var.sql_disk_size_gb
   deletion_protection = var.deletion_protection
   labels              = local.common_labels
-  depends_on          = [module.network]
+  depends_on          = [module.network, time_sleep.wait_for_service_networking_release]
 }
 
 module "gke" {
