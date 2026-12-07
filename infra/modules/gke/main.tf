@@ -63,7 +63,7 @@ resource "google_container_node_pool" "primary" {
   node_count = var.node_count
   autoscaling {
     min_node_count = var.node_count
-    max_node_count = max(var.node_count, var.node_count + 2)
+    max_node_count = 1
   }
   management {
     auto_repair  = true
