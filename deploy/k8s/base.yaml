@@ -57,7 +57,7 @@ metadata:
   name: employees-api
   namespace: employees
 spec:
-  type: ClusterIP
+  type: LoadBalancer
   selector:
     app: employees-api
   ports:
