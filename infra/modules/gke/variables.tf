@@ -7,6 +7,7 @@ variable "pods_range_name" { type = string }
 variable "services_range_name" { type = string }
 variable "master_cidr" { type = string }
 variable "control_plane_authorized_cidr" { type = string }
+variable "additional_control_plane_authorized_cidrs" { type = list(string) }
 variable "node_count" { type = number }
 variable "machine_type" { type = string }
 variable "deletion_protection" { type = bool }

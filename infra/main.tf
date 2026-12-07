@@ -67,20 +67,21 @@ module "database" {
 }
 
 module "gke" {
-  source                        = "./modules/gke"
-  project_id                    = var.project_id
-  region                        = var.region
-  name_prefix                   = local.name_prefix
-  network_id                    = module.network.network_id
-  subnet_id                     = module.network.subnet_id
-  pods_range_name               = module.network.pods_range_name
-  services_range_name           = module.network.services_range_name
-  master_cidr                   = var.master_cidr
-  control_plane_authorized_cidr = var.control_plane_authorized_cidr
-  node_count                    = var.node_count
-  machine_type                  = var.machine_type
-  deletion_protection           = var.deletion_protection
-  labels                        = local.common_labels
+  source                                    = "./modules/gke"
+  project_id                                = var.project_id
+  region                                    = var.region
+  name_prefix                               = local.name_prefix
+  network_id                                = module.network.network_id
+  subnet_id                                 = module.network.subnet_id
+  pods_range_name                           = module.network.pods_range_name
+  services_range_name                       = module.network.services_range_name
+  master_cidr                               = var.master_cidr
+  control_plane_authorized_cidr             = var.control_plane_authorized_cidr
+  additional_control_plane_authorized_cidrs = var.additional_control_plane_authorized_cidrs
+  node_count                                = var.node_count
+  machine_type                              = var.machine_type
+  deletion_protection                       = var.deletion_protection
+  labels                                    = local.common_labels
   # Destroy the cluster before Cloud SQL to close workload database connections.
   depends_on = [google_project_service.required, module.database]
 }

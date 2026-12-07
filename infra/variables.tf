@@ -47,6 +47,12 @@ variable "control_plane_authorized_cidr" {
   type        = string
 }
 
+variable "additional_control_plane_authorized_cidrs" {
+  description = "Additional trusted client CIDRs, such as the current Cloud Shell egress IP, authorized to reach the GKE control plane."
+  type        = list(string)
+  default     = []
+}
+
 variable "node_count" {
   description = "Initial number of GKE nodes."
   type        = number

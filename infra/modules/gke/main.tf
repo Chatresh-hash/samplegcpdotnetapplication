@@ -26,9 +26,12 @@ resource "google_container_cluster" "primary" {
     master_ipv4_cidr_block  = var.master_cidr
   }
   master_authorized_networks_config {
-    cidr_blocks {
-      display_name = "github-actions-runner"
-      cidr_block   = var.control_plane_authorized_cidr
+    dynamic "cidr_blocks" {
+      for_each = distinct(concat([var.control_plane_authorized_cidr], var.additional_control_plane_authorized_cidrs))
+      content {
+        display_name = cidr_blocks.value == var.control_plane_authorized_cidr ? "terraform-caller" : "additional-${cidr_blocks.key}"
+        cidr_block   = cidr_blocks.value
+      }
     }
   }
   workload_identity_config {
