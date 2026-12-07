@@ -265,6 +265,7 @@ jobs:
           terraform init -input=false -reconfigure \
             -backend-config="bucket=${STATE_BUCKET}" \
             -backend-config="prefix=github/${REPOSITORY}/staging"
+          terraform state rm module.network.google_service_networking_connection.private_vpc_connection || true
           terraform destroy -input=false -auto-approve \
             -var-file=environments/staging.tfvars \
             -var="project_id=${PROJECT_ID}" \
@@ -299,6 +300,7 @@ jobs:
           terraform init -input=false -reconfigure \
             -backend-config="bucket=${STATE_BUCKET}" \
             -backend-config="prefix=github/${REPOSITORY}/dev"
+          terraform state rm module.network.google_service_networking_connection.private_vpc_connection || true
           terraform destroy -input=false -auto-approve \
             -var-file=environments/dev.tfvars \
             -var="project_id=${PROJECT_ID}" \
